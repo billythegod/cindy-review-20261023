@@ -1576,6 +1576,7 @@ function removeSessionRuntimeState(sessionId: string): void {
   visibleInteractionCache.delete(sessionId);
   void clearHistoryDisk(undefined, sessionId);
   clearRemoteHistoryViews(undefined, sessionId);
+  clearSessionMessageCache(sessionId);
   invalidateSessionMessageWindowState(sessionId, false);
   emptySessionMessageStructureTokens.delete(sessionId);
   deletePendingInteractionState(sessionId);

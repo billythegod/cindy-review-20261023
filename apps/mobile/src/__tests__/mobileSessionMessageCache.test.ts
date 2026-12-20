@@ -763,4 +763,38 @@ describe('mobileSessionMessageCache', () => {
       'reply',
     ]);
   });
+
+  it('removeDevice evicts the removed host session-message cache but keeps other hosts', async () => {
+    const { cacheSessionMessages, getCachedSessionMessages, __testing } =
+      await import('@/session/mobileSessionMessageCache');
+    const { remoteSessionStore } = await import('@/session/remoteSessionStore');
+    remoteSessionStore.clear();
+    remoteSessionStore.setDeviceSessions('host-a', 'Mac', [makeSession('session-1')]);
+    remoteSessionStore.setDeviceSessions('host-b', 'PC', [makeSession('session-2')]);
+    const kept = makeMessage({ id: 'b', createdAt: isoAt(1) });
+    await cacheSessionMessages('host-a', 'session-1', [makeMessage({ id: 'a', createdAt: isoAt(1) })]);
+    await cacheSessionMessages('host-b', 'session-2', [kept]);
+    const removedKey = __testing.safeStorageKey('host-a', 'session-1');
+
+    remoteSessionStore.removeDevice('host-a');
+
+    await expect(getCachedSessionMessages('host-a', 'session-1')).resolves.toEqual([]);
+    expect(store.has(removedKey!)).toBe(false);
+    await expect(getCachedSessionMessages('host-b', 'session-2')).resolves.toEqual([kept]);
+  });
+
+  it('markDeviceOffline keeps every cached session message on disk', async () => {
+    const { cacheSessionMessages, getCachedSessionMessages } =
+      await import('@/session/mobileSessionMessageCache');
+    const { remoteSessionStore } = await import('@/session/remoteSessionStore');
+    remoteSessionStore.clear();
+    remoteSessionStore.setDeviceSessions('host-a', 'Mac', [makeSession('session-1')]);
+    const cached = makeMessage({ id: 'a', createdAt: isoAt(1) });
+    await cacheSessionMessages('host-a', 'session-1', [cached]);
+
+    remoteSessionStore.markDeviceOffline('host-a');
+    await Promise.resolve();
+
+    await expect(getCachedSessionMessages('host-a', 'session-1')).resolves.toEqual([cached]);
+  });
 });
