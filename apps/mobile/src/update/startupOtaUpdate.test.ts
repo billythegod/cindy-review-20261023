@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   runEmergencyOtaRecovery,
   runStartupOtaUpdate,
   withTimeout,
+  type StartupOtaOutcome,
 } from './startupOtaUpdate';
 
 function deps(overrides: Partial<Parameters<typeof runStartupOtaUpdate>[0]> = {}) {
@@ -316,5 +317,132 @@ describe('withTimeout', () => {
   });
   it('超时 reject', async () => {
     await expect(withTimeout(new Promise(() => {}), 20)).rejects.toThrow(/timeout/);
+  });
+});
+
+describe('runStartupOtaUpdate 启动总预算', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function trackOutcome(promise: Promise<StartupOtaOutcome>): () => StartupOtaOutcome | 'pending' {
+    let outcome: StartupOtaOutcome | 'pending' = 'pending';
+    void promise.then((value) => { outcome = value; });
+    return () => outcome;
+  }
+
+  function checkResolvingAt(id: string, afterMs: number) {
+    return vi.fn(
+      (): Promise<{ isAvailable: boolean; manifest?: { id?: string } }> =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve({ isAvailable: true, manifest: { id } }), afterMs);
+        }),
+    );
+  }
+
+  function fetchNeverResolving() {
+    return vi.fn((): Promise<{ isNew: boolean; manifest?: { id?: string } }> => new Promise(() => {}));
+  }
+
+  it('check 慢(2.4s)时 fetch 超时压到剩余预算,总等待在预算处收敛', async () => {
+    vi.useFakeTimers();
+    const d = deps({
+      checkForUpdateAsync: checkResolvingAt('next-update', 2400),
+      fetchUpdateAsync: fetchNeverResolving(),
+    });
+    const current = trackOutcome(runStartupOtaUpdate(d, { totalBudgetMs: 6000 }));
+    await vi.advanceTimersByTimeAsync(2400);
+    expect(d.fetchUpdateAsync).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(3599);
+    expect(current()).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(current()).toBe('error');
+    expect(d.reloadAsync).not.toHaveBeenCalled();
+  });
+
+  it('剩余预算不足时 fetch 保住 1.5s 下限', async () => {
+    vi.useFakeTimers();
+    const d = deps({
+      checkForUpdateAsync: checkResolvingAt('next-update', 5400),
+      fetchUpdateAsync: fetchNeverResolving(),
+    });
+    const current = trackOutcome(
+      runStartupOtaUpdate(d, { checkTimeoutMs: 6000, fetchTimeoutMs: 8000, totalBudgetMs: 6000 }),
+    );
+    await vi.advanceTimersByTimeAsync(5400);
+    expect(d.fetchUpdateAsync).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(current()).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(current()).toBe('error');
+    expect(d.reloadAsync).not.toHaveBeenCalled();
+  });
+
+  it('check 快(200ms)时 fetch 超时保持 8000ms 不变', async () => {
+    vi.useFakeTimers();
+    const d = deps({
+      checkForUpdateAsync: checkResolvingAt('next-update', 200),
+      fetchUpdateAsync: fetchNeverResolving(),
+    });
+    const current = trackOutcome(runStartupOtaUpdate(d));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(d.fetchUpdateAsync).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(current()).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(current()).toBe('error');
+    expect(d.reloadAsync).not.toHaveBeenCalled();
+  });
+
+  it('check 与 fetch 都慢时总等待不超过默认预算(8500ms)且返回 error', async () => {
+    vi.useFakeTimers();
+    const d = deps({
+      checkForUpdateAsync: checkResolvingAt('next-update', 2500),
+      fetchUpdateAsync: fetchNeverResolving(),
+    });
+    const current = trackOutcome(runStartupOtaUpdate(d));
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(d.fetchUpdateAsync).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(5999);
+    expect(current()).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(current()).toBe('error');
+    expect(d.reloadAsync).not.toHaveBeenCalled();
+  });
+
+  it('预算压短后正常 fetch 成功仍按序记账并 reload', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    const d = deps({
+      checkForUpdateAsync: checkResolvingAt('next-update', 2400),
+      fetchUpdateAsync: vi.fn(
+        (): Promise<{ isNew: boolean; manifest?: { id?: string } }> =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve({ isNew: true, manifest: { id: 'next-update' } }), 3000);
+          }),
+      ),
+      recordReload: vi.fn(async () => { calls.push('record'); }),
+      reloadAsync: vi.fn(async () => { calls.push('reload'); }),
+    });
+    const current = trackOutcome(runStartupOtaUpdate(d, { totalBudgetMs: 6000 }));
+    await vi.advanceTimersByTimeAsync(5400);
+    expect(current()).toBe('reloading');
+    expect(calls).toEqual(['record', 'reload']);
+    expect(d.recordReload).toHaveBeenCalledWith('next-update');
+    expect(d.reloadAsync).toHaveBeenCalledOnce();
+  });
+
+  it('check 再慢也不绕过闸门:被拦目标在 fetch 之前就返回', async () => {
+    vi.useFakeTimers();
+    const d = deps({
+      checkForUpdateAsync: checkResolvingAt('bad-update', 2400),
+      fetchUpdateAsync: fetchNeverResolving(),
+      isReloadBlocked: vi.fn(async () => true),
+    });
+    const current = trackOutcome(runStartupOtaUpdate(d, { totalBudgetMs: 6000 }));
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(current()).toBe('reload-blocked');
+    expect(d.fetchUpdateAsync).not.toHaveBeenCalled();
+    expect(d.reloadAsync).not.toHaveBeenCalled();
   });
 });

@@ -25,10 +25,13 @@ export interface StartupOtaDeps {
 export interface StartupOtaOptions {
   checkTimeoutMs?: number;
   fetchTimeoutMs?: number;
+  totalBudgetMs?: number;
 }
 
 const DEFAULT_CHECK_TIMEOUT_MS = 2500;
 const DEFAULT_FETCH_TIMEOUT_MS = 8000;
+const DEFAULT_TOTAL_BUDGET_MS = 8500;
+const MIN_FETCH_TIMEOUT_MS = 1500;
 
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -42,17 +45,26 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 export async function runStartupOtaUpdate(
   deps: StartupOtaDeps,
-  { checkTimeoutMs = DEFAULT_CHECK_TIMEOUT_MS, fetchTimeoutMs = DEFAULT_FETCH_TIMEOUT_MS }: StartupOtaOptions = {},
+  {
+    checkTimeoutMs = DEFAULT_CHECK_TIMEOUT_MS,
+    fetchTimeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+    totalBudgetMs = DEFAULT_TOTAL_BUDGET_MS,
+  }: StartupOtaOptions = {},
 ): Promise<StartupOtaOutcome> {
   if (!deps.enabled) return 'skipped';
   try {
     if (deps.isEmergencyLaunch()) return 'emergency-launch';
     deps.configureUpdateUrl();
+    const startedAt = Date.now();
     const check = await withTimeout(deps.checkForUpdateAsync(), checkTimeoutMs);
     if (!check.isAvailable) return 'up-to-date';
     const decided = await decideByTargetId(deps, check.manifest?.id);
     if (decided) return decided;
-    const fetched = await withTimeout(deps.fetchUpdateAsync(), fetchTimeoutMs);
+    const fetchTimeoutLeftMs = Math.min(
+      fetchTimeoutMs,
+      Math.max(MIN_FETCH_TIMEOUT_MS, totalBudgetMs - (Date.now() - startedAt)),
+    );
+    const fetched = await withTimeout(deps.fetchUpdateAsync(), fetchTimeoutLeftMs);
     if (!fetched.isNew) return 'up-to-date';
     const targetUpdateId = fetched.manifest?.id;
     const decidedAfterFetch = await decideByTargetId(deps, targetUpdateId);
