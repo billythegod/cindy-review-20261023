@@ -347,6 +347,32 @@ it("selects local and remote plugin engines and submits acp schedule inputs", as
   });
 });
 
+it("keeps the plugin engine list reference across re-renders until a source list changes", async () => {
+  const pluginEngine = {
+    key: "dsh:dsh",
+    providerId: "acp-plugin:dsh:dsh",
+    ghostId: "dsh",
+    harnessId: "dsh",
+    name: "DeepSeek Harness",
+    availability: { state: "available" },
+    models: [{ id: "deepseek-v4", displayName: "DeepSeek V4", efforts: ["high"] }],
+    permissionModes: [{ id: "default", displayName: "Default" }],
+    defaultPermissionMode: "default",
+  };
+  h.pluginEngines = [pluginEngine];
+  h.remotePluginEngines = [{ ...pluginEngine, deviceId: "studio", deviceName: "Studio" }];
+  await renderDraft();
+  const options = h.picker.unified.pluginEngines;
+  expect(options.engines).toHaveLength(2);
+  await renderDraft();
+  expect(h.picker.unified.pluginEngines).not.toBe(options);
+  expect(h.picker.unified.pluginEngines.engines).toBe(options.engines);
+  h.remotePluginEngines = [];
+  await renderDraft();
+  expect(h.picker.unified.pluginEngines.engines).not.toBe(options.engines);
+  expect(h.picker.unified.pluginEngines.engines).toHaveLength(1);
+});
+
 it("waits for picker onClosed before reopening the draft sheet after selecting a model group", async () => {
   const { resetHostModelGroupsCacheForTests } = await import("@/session/hostModelGroups");
   resetHostModelGroupsCacheForTests();

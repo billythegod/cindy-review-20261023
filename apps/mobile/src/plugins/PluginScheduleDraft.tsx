@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -172,10 +172,13 @@ export function PluginScheduleDraft({
     keepDeviceIds: draft.modelAgentDeviceId ? [draft.modelAgentDeviceId] : [],
     connectionEpoch: link.connectionEpoch,
   });
-  const allPluginEngines = [
-    ...pluginEngines.engines,
-    ...(remoteSupported ? remotePluginEngines.engines : []),
-  ];
+  const allPluginEngines = useMemo(
+    () => [
+      ...pluginEngines.engines,
+      ...(remoteSupported ? remotePluginEngines.engines : []),
+    ],
+    [pluginEngines.engines, remotePluginEngines.engines, remoteSupported],
+  );
   const onPluginEnginesOpen = useCallback(() => {
     pluginEngines.refresh();
     if (remoteSupported) remotePluginEngines.refresh();
