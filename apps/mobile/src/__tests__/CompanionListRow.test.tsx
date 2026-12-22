@@ -1,5 +1,5 @@
 import { createElement, type ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
@@ -114,6 +114,43 @@ describe('CompanionListRow title flex sizing', () => {
     const children = (titleRow.props.children as unknown[]).filter(Boolean) as NodeLike[];
     const spacerView = children[2]!;
     expect(flattenStyle(spacerView.props.style)).toEqual({ flexGrow: 1, minWidth: spacing.sm });
+  });
+});
+
+describe('CompanionListRow spoken date', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('composes the spoken date without Date.prototype.toLocaleString', () => {
+    const timestamps = Array.from({ length: 12 }, (_, index) => Date.UTC(2026, index, index + 1, 8, index));
+    const expected = timestamps.map((timestamp) => `Cindy, ${new Date(timestamp).toLocaleString('zh-CN')}`);
+    const toLocaleString = vi.spyOn(Date.prototype, 'toLocaleString');
+
+    const labels = timestamps.map((timestamp) => (CompanionListRow({
+      avatar: createElement('Avatar'),
+      title: 'Cindy',
+      trailing: { kind: 'time', timestamp },
+      preview: 'Preview text',
+      accessibilityLabel: 'Cindy',
+      onPress: () => {},
+    }) as NodeLike).props.accessibilityLabel);
+
+    expect(toLocaleString).not.toHaveBeenCalled();
+    expect(labels).toEqual(expected);
+  });
+
+  it('keeps the spoken label without a date part for an invalid timestamp', () => {
+    const label = (CompanionListRow({
+      avatar: createElement('Avatar'),
+      title: 'Cindy',
+      trailing: { kind: 'time', timestamp: Number.NaN },
+      preview: 'Preview text',
+      accessibilityLabel: 'Cindy',
+      onPress: () => {},
+    }) as NodeLike).props.accessibilityLabel;
+
+    expect(label).toBe('Cindy');
   });
 });
 

@@ -14,6 +14,7 @@ import { resolveSidebarActiveFill } from './HomeActiveSelectionContext';
 import { formatRemoteSessionSidebarTime } from './sessionList';
 import { SessionRightSpinner } from './SessionRightSpinner';
 import { SESSION_ROW_LONG_PRESS_MS } from './sessionRowGestures';
+import { spokenDateTime } from './spokenDateTime';
 
 export const COMPANION_ROW_HEIGHT = 78;
 export const COMPANION_ROW_AVATAR_SIZE = TEAMMATE_AVATAR.row;
@@ -60,7 +61,7 @@ export function CompanionListRow({
   const { i18n } = useTranslation();
   const date = trailing.kind === 'time' && trailing.timestamp !== undefined ? new Date(trailing.timestamp) : undefined;
   const validDate = date && Number.isFinite(date.getTime()) ? date : undefined;
-  const spokenLabel = validDate ? [accessibilityLabel, validDate.toLocaleString(i18n.language)].filter(Boolean).join(', ') : accessibilityLabel;
+  const spokenLabel = validDate ? [accessibilityLabel, spokenDateTime(validDate.getTime(), i18n.language)].filter(Boolean).join(', ') : accessibilityLabel;
   const hasInlineSuffix = Boolean(titleBadge || device);
   const fillsTitleRow = !titleBadge || Boolean(device);
   const bodyContent = (
