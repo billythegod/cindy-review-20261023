@@ -283,12 +283,12 @@ export function createAgentDeviceRuntimeSelection(bind: () => AgentDeviceRuntime
             : undefined;
     }
     let live = maker.getSession(sessionId);
-    if (ownerWindowRebuild && agentKind !== 'codex') {
-      if (runtimeStatus.sdkSessionId && (!targetContextWindow || agentKind === 'pi')) {
-        throwIpcError('PRECONDITION_FAILED', agentKind === 'pi'
-          ? 'Pi final context window on the execution computer could not be verified; runtime selection was not changed'
-          : remoteWindowFailureMessage(runtimeStatus.model, model, remoteCatalogStale));
-      }
+    if (ownerWindowRebuild && agentKind !== 'codex' && runtimeStatus.sdkSessionId && !targetContextWindow) {
+      const requiresReselection = agentKind === 'pi' && remoteCatalogStale === false;
+      throwIpcError(
+        requiresReselection ? 'MODEL_WINDOW_TARGET_CONTEXT_UNKNOWN' : 'PRECONDITION_FAILED',
+        remoteWindowFailureMessage(runtimeStatus.model, model, remoteCatalogStale),
+      );
     }
     if (live && isSessionInTurn(sessionId)) {
       if (internalOptions.source !== 'user') return { deferred: false, superseded: true };
