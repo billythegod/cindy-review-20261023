@@ -12,6 +12,7 @@ import { type PhoneModel, runPhoneTurn } from './runtime';
 import { recoverTasks, retainedTasks, transcript, updateTurn, type PhoneTask, type PhoneTurnRecord } from './tasks';
 import { Platform } from 'react-native';
 import { control } from './control';
+import { reportPhoneFailure, type PhoneStage } from './diagnostics';
 
 let disk: ReturnType<typeof createHistoryDiskIO> | undefined;
 const history = () => disk ??= createHistoryDiskIO('history-views-v1/phone', { storage: 'document' });
@@ -100,7 +101,12 @@ function useHost(scope: string) {
     const source = task.source;
     if (!source || !current() || source.acknowledged) return task;
     const inbox = createInbox(link, source.deviceId);
-    await inbox.report(source.jobId, record.state === 'done' ? record.answer : null);
+    try {
+      await inbox.report(source.jobId, record.state === 'done' ? record.answer : null);
+    } catch (error) {
+      if (current()) reportPhoneFailure('report', error);
+      throw error;
+    }
     return { ...task, source: { ...source, acknowledged: true } };
   }
 
@@ -147,6 +153,8 @@ function useHost(scope: string) {
       if (!current() || active.current !== controller || signal.aborted) throw new Error('CANCELLED');
     }
     const cancel = () => control?.cancel(runId);
+    let stage: PhoneStage = 'accept';
+    let responseStatus: number | undefined;
     signal.addEventListener('abort', cancel, { once: true });
     display();
     try {
@@ -156,24 +164,31 @@ function useHost(scope: string) {
         task = { ...task, source: inbound };
         check();
       }
+      stage = 'persist';
       await write();
       check();
+      stage = 'credentials';
       const [model, { phoneTools }] = await Promise.all([
         resolveModel(auth, config, check, signal), import('./tools'),
       ]);
       check();
+      stage = 'model';
       turn.answer = await runPhoneTurn({
         model, signal, text: question, history: transcript(task), tools: phoneTools(runId, signal, check),
-        fetch: (url, init) => {
+        fetch: async (url, init) => {
           check();
-          return expoFetch(url, { ...init, redirect: 'error' });
+          responseStatus = 0;
+          const response = await expoFetch(url, { ...init, redirect: 'error' });
+          responseStatus = response.status;
+          return response;
         },
         onText: text => { turn.answer = text; display(); },
         onTool: name => { turn.tools.push(name); display(); },
       });
       check();
       turn.state = 'done';
-    } catch {
+    } catch (error) {
+      if (current() && !signal.aborted) reportPhoneFailure(stage, error, responseStatus);
       turn.state = signal.aborted ? 'stopped' : 'failed';
     } finally {
       signal.removeEventListener('abort', cancel);
@@ -188,8 +203,11 @@ function useHost(scope: string) {
             await write();
           }
         }
-      } catch {
-        if (current()) setError(true);
+      } catch (error) {
+        if (current()) {
+          reportPhoneFailure('persist', error);
+          setError(true);
+        }
       }
       active.current = null;
       if (current()) setRunning('');

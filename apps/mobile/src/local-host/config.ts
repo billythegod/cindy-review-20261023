@@ -31,6 +31,7 @@ export async function resolveModel(auth: Auth, config: PhoneModel, assertCurrent
     baseUrl, method: 'GET', cache: 'no-store', redirect: 'error', signal, assertCurrent,
   });
   assertCurrent();
+  if (typeof credentials?.endpoint !== 'string' || typeof credentials.apiKey !== 'string') throw new Error('INVALID_GATEWAY');
   const model = readPhoneModel({ model: config.model, apiKey: credentials.apiKey,
     baseUrl: credentials.endpoint.replace(/\/+$/, '') + '/v1' });
   if (!model) throw new Error('INVALID_GATEWAY');

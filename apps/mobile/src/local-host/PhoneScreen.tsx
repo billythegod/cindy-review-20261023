@@ -50,7 +50,7 @@ function Settings({ config, save }: { config: PhoneModel | null; save(next: Phon
         onChangeText={value => setForm(old => ({ ...old, [field]: value,
           ...(field === 'baseUrl' && value !== old.baseUrl ? { apiKey: '' } : {}) }))} />;
     })}
-    {invalid && <Text style={{ color: colors.statusError }}>{t('home.phone.invalid')}</Text>}
+    {invalid && <Text style={{ color: colors.errorText }}>{t('home.phone.invalid')}</Text>}
     <Pressable accessibilityRole="button" testID="phone.save" onPress={submit} style={[styles.save, { backgroundColor: colors.cta }]}>
       <Text style={[styles.strong, { color: colors.ctaText }]}>{t('devices.common.save')}</Text>
     </Pressable>
@@ -60,7 +60,7 @@ function Settings({ config, save }: { config: PhoneModel | null; save(next: Phon
       <ChevronRight size={iconSize.md} color={colors.textTertiary} />
     </Pressable>}
     {config && <Pressable onPress={() => { void save(null); setForm(emptyConfig); }} style={styles.save}>
-      <Text style={{ color: colors.statusError }}>{t('shared.clear')}</Text>
+      <Text style={{ color: colors.destructive }}>{t('shared.clear')}</Text>
     </Pressable>}
   </ScrollView>;
 }
@@ -97,7 +97,7 @@ export default function PhoneScreen() {
   const back = () => mode === 'chat' ? goBackGuarded(router) : setMode('chat');
   return <SafeAreaView edges={simpleScrollScreenSafeAreaEdges()} style={[styles.grow, { backgroundColor: colors.surface }]}>
     <SimpleStackHeader title={title} onBack={back} />
-    {host?.error && <Text style={[styles.error, { color: colors.statusError }]}>{t('home.phone.failed')}</Text>}
+    {host?.error && <Text style={[styles.error, { color: colors.errorText }]}>{t('home.phone.failed')}</Text>}
     {!host?.ready ? null : <KeyboardAvoidingView style={styles.grow} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {settings ? <Settings config={host.config} save={async next => {
         const ok = await host.save(next);

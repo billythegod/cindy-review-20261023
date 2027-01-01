@@ -115,7 +115,7 @@ export function PhoneInbox({ onOpen }: { onOpen(task: PhoneTask): void }) {
       <Text style={[textStyles.body, { color: selected?.deviceId === device.deviceId ? colors.ctaText : colors.textPrimary }]}>{device.name}</Text>
     </Pressable>)}
     {failure ? <Pressable onPress={() => reload(x => x + 1)}>
-      <Text style={{ color: colors.statusError }}>{t('home.phone.offline')} · {t('session.screen.retry')}</Text>
+      <Text style={{ color: colors.errorText }}>{t('home.phone.offline')} · {t('session.screen.retry')}</Text>
     </Pressable> : selected && !jobs.length && <Text style={{ color: colors.textSecondary }}>
       {t('home.phone.wait', { device: selected.name })}</Text>}
     {selected && jobs.map(job => <View key={job.id} style={{ gap: spacing.md }}>
@@ -126,7 +126,7 @@ export function PhoneInbox({ onOpen }: { onOpen(task: PhoneTask): void }) {
         </Pressable>
         {job.state === 'queued' && <Pressable onPress={() => {
           void createInbox(link, selected.deviceId).decline(job.id).then(() => reload(x => x + 1), () => setFailure(true));
-        }}><Text style={{ color: colors.statusError }}>{t('shared.cancel')}</Text></Pressable>}
+        }}><Text style={{ color: colors.destructive }}>{t('shared.cancel')}</Text></Pressable>}
       </View>
     </View>)}
   </ScrollView>;

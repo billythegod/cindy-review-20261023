@@ -3,6 +3,8 @@ import { Type } from '@earendil-works/pi-ai';
 import { readPhoneModel, runPhoneTurn } from '@/local-host/runtime';
 import { sharedTaskHostPeer } from '@cindy/device-link';
 import { setMobileAuthOwner, __testing as authOwner } from '@/auth/authOwnerGeneration';
+import { setMobileDebugSink } from '@/debug/mobileDebugLog';
+import { reportPhoneFailure } from '@/local-host/diagnostics';
 import { createInbox } from '@/local-host/inbox';
 import { recoverTasks, retainedTasks, transcript, updateTurn, type PhoneTask } from '@/local-host/tasks';
 
@@ -30,6 +32,24 @@ describe('phone-local Pi', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(String(fetcher.mock.calls[1][1]?.body)).toContain('18:19');
+  });
+  it('records only controlled stages and status codes and throttles identical failures', () => {
+    const sink = vi.fn();
+    setMobileDebugSink(sink);
+    try {
+      const error = Object.assign(new Error('private response'), { status: 401, code: 'private code' });
+      reportPhoneFailure('credentials', error);
+      reportPhoneFailure('credentials', error);
+      reportPhoneFailure('model', error, 404);
+      reportPhoneFailure('model', error, 503);
+      reportPhoneFailure('model', { status: 'private' });
+      expect(sink.mock.calls).toEqual([
+        ['warn', 'new-session', ['phone turn failed', { stage: 'credentials', code: 'HTTP_401' }]],
+        ['warn', 'new-session', ['phone turn failed', { stage: 'model', code: 'HTTP_404' }]],
+        ['warn', 'new-session', ['phone turn failed', { stage: 'model', code: 'HTTP_503' }]],
+        ['warn', 'new-session', ['phone turn failed', { stage: 'model', code: 'UNAVAILABLE' }]],
+      ]);
+    } finally { setMobileDebugSink(undefined); }
   });
   it('rejects a cancelled turn before model access', async () => {
     const controller = new AbortController();
